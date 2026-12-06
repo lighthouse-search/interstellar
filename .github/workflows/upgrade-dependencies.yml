@@ -1,0 +1,164 @@
+name: Upgrade dependencies
+
+# Upgrades every Node, Rust and .NET project in the repo to the latest
+# published versions (including major bumps), regenerates lockfiles, checks
+# that everything still builds, and opens a single PR with the result.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upgrade-dependencies
+  cancel-in-progress: true
+
+env:
+  # Prefer the newest crate versions even if they raise the MSRV declared in
+  # rust/Cargo.toml; security fixes matter more than the MSRV here.
+  CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: allow
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-edit
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install dotnet-outdated
+        run: dotnet tool install --global dotnet-outdated-tool
+
+      # ---------------------------------------------------------------- Node
+      - name: Upgrade Node packages
+        run: |
+          # Order matters: demo-nextjs depends on the local package in demo-nextjs/npm.
+          for dir in client/demo-nextjs/npm client/demo-nextjs example/quickstarts/typescript; do
+            echo "::group::$dir"
+            (
+              cd "$dir"
+              had_npm_lock=false; [ -f package-lock.json ] && had_npm_lock=true
+              had_yarn_lock=false; [ -f yarn.lock ] && had_yarn_lock=true
+
+              npx --yes npm-check-updates@latest --upgrade
+
+              # Regenerate lockfiles from scratch so transitive deps are bumped too.
+              rm -f package-lock.json yarn.lock
+              if $had_npm_lock; then
+                npm install --package-lock-only --no-audit --no-fund
+              fi
+              if $had_yarn_lock; then
+                yarn install --non-interactive --no-progress
+              fi
+            )
+            echo "::endgroup::"
+          done
+
+      # ---------------------------------------------------------------- Rust
+      - name: Upgrade Rust crates
+        run: |
+          for dir in rust client/rust-cli; do
+            echo "::group::$dir"
+            (
+              cd "$dir"
+              cargo upgrade --incompatible allow
+              cargo update
+            )
+            echo "::endgroup::"
+          done
+
+      # ---------------------------------------------------------------- .NET
+      - name: Upgrade NuGet packages
+        run: |
+          for proj in server/c-sharp/Interstellar-video.csproj example/quickstarts/c-sharp/csharp-external-server.csproj; do
+            echo "::group::$proj"
+            dotnet outdated "$proj" --upgrade
+            echo "::endgroup::"
+          done
+
+      # -------------------------------------------------------------- Verify
+      # Build failures don't stop the PR from being opened (a broken upgrade
+      # PR is more useful than none when patching vulnerabilities); results
+      # are reported in the PR body instead.
+      - name: Build demo-nextjs
+        id: build_nextjs
+        continue-on-error: true
+        working-directory: client/demo-nextjs
+        run: npx next build
+
+      - name: Build TypeScript quickstart
+        id: build_ts
+        continue-on-error: true
+        working-directory: example/quickstarts/typescript
+        run: npx tsc --noEmit
+
+      - name: Build Rust library
+        id: build_rust
+        continue-on-error: true
+        working-directory: rust
+        run: cargo test --all-targets
+
+      - name: Build Rust CLI
+        id: build_rust_cli
+        continue-on-error: true
+        working-directory: client/rust-cli
+        run: cargo build
+
+      - name: Build C# server
+        id: build_cs_server
+        continue-on-error: true
+        run: dotnet build server/c-sharp/Interstellar-video.csproj
+
+      - name: Build C# quickstart
+        id: build_cs_example
+        continue-on-error: true
+        run: dotnet build example/quickstarts/c-sharp/csharp-external-server.csproj
+
+      - name: Discard changes to committed build output
+        run: |
+          # These directories are tracked in git; keep build/install churn out of the PR.
+          paths="example/quickstarts/typescript/node_modules example/quickstarts/c-sharp/bin example/quickstarts/c-sharp/obj"
+          git checkout -- $paths
+          git clean -fdq -- $paths
+
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automated/upgrade-dependencies
+          delete-branch: true
+          commit-message: Upgrade all dependencies to latest
+          title: Upgrade all dependencies to latest
+          labels: dependencies
+          body: |
+            Automated upgrade of all Node, Rust and .NET dependencies to their latest versions (including major versions), with lockfiles regenerated.
+
+            Major version bumps can contain breaking changes. Review the diff and test before merging.
+
+            | Project | Build |
+            | --- | --- |
+            | `client/demo-nextjs` (next build) | ${{ steps.build_nextjs.outcome }} |
+            | `example/quickstarts/typescript` (tsc) | ${{ steps.build_ts.outcome }} |
+            | `rust` (cargo test) | ${{ steps.build_rust.outcome }} |
+            | `client/rust-cli` (cargo build) | ${{ steps.build_rust_cli.outcome }} |
+            | `server/c-sharp` (dotnet build) | ${{ steps.build_cs_server.outcome }} |
+            | `example/quickstarts/c-sharp` (dotnet build) | ${{ steps.build_cs_example.outcome }} |
+
+            Run log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
