@@ -1,7 +1,7 @@
-FROM mcr.microsoft.com/dotnet/sdk:latest AS build-stage
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build-stage-csharp
 WORKDIR /interstellar-server
 
-COPY . /interstellar-server/
+COPY ./server/c-sharp /interstellar-server/
 
 RUN apt update -y
 RUN apt upgrade -y
@@ -18,7 +18,7 @@ USER linuxbrew
 RUN dotnet restore
 RUN dotnet publish -c Release -o "/home/linuxbrew/interstellar" /p:PublishSingleFile=true /p:SelfContained=true
 
-FROM mcr.microsoft.com/dotnet/aspnet:latest AS production-stage
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS production-stage
 COPY --from=build-stage /home/linuxbrew/interstellar/Interstellar-video /home/kube/interstellar-release
 
 RUN ["apt", "update", "-y"]

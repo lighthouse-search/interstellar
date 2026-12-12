@@ -13,3 +13,7 @@
 /client/demo-nextjs/public/assets2
 server/c-sharp/dump.rdb
 /client/rust-cli/target
+
+server/c-sharp/out
+/example/quickstarts/c-sharp/obj
+/example/quickstarts/c-sharp/bin

@@ -8,10 +8,9 @@ import { useEffect, useRef, useState } from "react";
 
 export async function getServerSideProps() {
     const interstellar_address = process.env.interstellar_address;
-    const management_address = process.env.management_address;
   
     return {
-        props: { interstellar_address, management_address }
+        props: { interstellar_address }
     };
 }
 
@@ -156,7 +155,7 @@ export default function Upload(props) {
     }
 
     async function get_asset_id(file) {
-        const response = await fetch(server_url("/get-asset-id", props.management_address), {
+        const response = await fetch(server_url("/get-asset-id", props.interstellar_address), {
             method: 'POST', // *GET, POST, PUT, DELETE, etc.
             mode: 'cors', // no-cors, *cors, same-origin
             cache: 'reload', // *default, no-cache, reload, force-cache, only-if-cached

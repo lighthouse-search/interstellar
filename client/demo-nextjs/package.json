@@ -7,11 +7,11 @@
   },
   "dependencies": {
     "@oracularhades/interstellar": "file:npm",
-    "dashjs": "^4.7.4",
-    "hades-auth": "^1.0.61",
-    "next": "^15.5.29",
-    "react": "18.2.0",
-    "react-dom": "18.2.0"
+    "dashjs": "^5.3.0",
+    "hades-auth": "^1.0.63",
+    "next": "^16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "engines": {
     "node": ">=18"
